@@ -64,6 +64,41 @@ export function msToTimeString(ms: number): string {
 }
 
 /**
+ * Converts a time string to seconds (for JWT expiresIn)
+ * Supports formats: '30s', '15m', '2h', '7d'
+ * @param timeString - Time string to parse (e.g., '7d', '24h', '30m', '1800s')
+ * @returns Time in seconds, defaults to 7 days for invalid inputs
+ */
+export function parseTimeStringToSeconds(timeString: string): number {
+  const cleanTimeString = timeString.trim().toLowerCase();
+
+  if (!cleanTimeString || cleanTimeString.length < 2) {
+    return 7 * 24 * 60 * 60; // 7 days in seconds
+  }
+
+  const unit = cleanTimeString.charAt(cleanTimeString.length - 1);
+  const valueStr = cleanTimeString.slice(0, -1);
+  const value = parseInt(valueStr, 10);
+
+  if (isNaN(value) || value <= 0) {
+    return 7 * 24 * 60 * 60; // 7 days in seconds
+  }
+
+  switch (unit) {
+    case 's': // seconds
+      return value;
+    case 'm': // minutes
+      return value * 60;
+    case 'h': // hours
+      return value * 60 * 60;
+    case 'd': // days
+      return value * 24 * 60 * 60;
+    default:
+      return 7 * 24 * 60 * 60; // 7 days in seconds
+  }
+}
+
+/**
  * Time constants for common durations in milliseconds
  */
 export const TIME_CONSTANTS = {

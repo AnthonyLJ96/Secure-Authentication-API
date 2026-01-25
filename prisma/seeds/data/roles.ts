@@ -17,14 +17,4 @@ export const DEFAULT_ROLES: RoleData[] = [
       },
     ]),
   },
-  {
-    name: 'organizer',
-    nickName: 'Organizador',
-    menuConfig: '[]',
-  },
-  {
-    name: 'customer',
-    nickName: 'Customer',
-    menuConfig: '[]',
-  },
 ];

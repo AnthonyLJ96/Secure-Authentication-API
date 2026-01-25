@@ -8,18 +8,12 @@ import {
   RefreshResponseWithNewToken,
 } from './dto/auth-response.dto';
 import { User } from '@prisma/client';
-import { parseTimeStringToMs } from '../../utils';
+import { parseTimeStringToMs, parseTimeStringToSeconds } from '../../utils';
 import { RedisService } from '../redis/redis.service';
 import { TOKEN_TYPE } from '../../utils';
 import { UserService } from '../user/user.service';
-
-export interface JwtPayload {
-  sub: string; // user id
-  email: string;
-  jti: string; // JWT ID for blacklisting
-  iat: number; // issued at timestamp
-  exp?: number; // expiration timestamp (added automatically by JWT library)
-}
+import { TokenBlacklistService } from './token-blacklist/token-blacklist.service';
+import { JwtPayload } from './interfaces/jwt-payload';
 
 @Injectable()
 export class AuthService {
@@ -28,6 +22,7 @@ export class AuthService {
     private readonly userService: UserService,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
+    private readonly tokenBlacklistService: TokenBlacklistService,
   ) {}
 
   async comparePasswords(
@@ -37,7 +32,10 @@ export class AuthService {
     return bcrypt.compare(password, hashedPassword);
   }
 
-  async validateUser(email: string, password: string): Promise<User | null> {
+  async validateUser(
+    email: string,
+    password: string,
+  ): Promise<Omit<User, 'password'> | null> {
     const user = await this.userService.findByEmail(email);
 
     if (!user) {
@@ -51,41 +49,45 @@ export class AuthService {
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password: _, ...result } = user;
-    return result as User;
+    return { ...result } as Omit<User, 'password'>;
   }
 
-  async generateAccessToken(user: any): Promise<string> {
+  async generateAccessToken(userId: string, email: string): Promise<string> {
     const jti = crypto.randomUUID();
     const iat = Math.floor(Date.now() / 1000);
     const payload: JwtPayload = {
-      sub: user.id,
-      email: user.email,
+      sub: userId,
+      email: email,
       jti,
       iat,
     };
     return await this.jwtService.signAsync(payload, {
       secret: this.configService.get<string>('JWT_ACCESS_SECRET'),
-      expiresIn: this.configService.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
+      expiresIn: parseTimeStringToSeconds(
+        this.configService.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
+      ),
     });
   }
 
-  async generateRefreshToken(user: any): Promise<string> {
+  async generateRefreshToken(userId: string, email: string): Promise<string> {
     const jti = crypto.randomUUID();
     const iat = Math.floor(Date.now() / 1000);
     const payload: JwtPayload = {
-      sub: user.id,
-      email: user.email,
+      sub: userId,
+      email: email,
       jti,
       iat,
     };
     return await this.jwtService.signAsync(payload, {
       secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
-      expiresIn: this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '7d'),
+      expiresIn: parseTimeStringToSeconds(
+        this.configService.get<string>('JWT_REFRESH_EXPIRES_IN', '7d'),
+      ),
     });
   }
 
-  async login(user: any): Promise<AuthResponseDto> {
-    const accessToken = await this.generateAccessToken(user);
+  async login(userId: string, email: string): Promise<AuthResponseDto> {
+    const accessToken = await this.generateAccessToken(userId, email);
     const expiresIn = this.getAccessTokenExpiryInSeconds();
     return { accessToken, expiresIn, tokenType: TOKEN_TYPE };
   }
@@ -115,12 +117,18 @@ export class AuthService {
 
       // Blacklist the old refresh token for its remaining lifetime only
       if (remainingLifetime > 0) {
-        await this.redisService.blacklistToken(payload.jti, remainingLifetime);
+        await this.tokenBlacklistService.blacklistToken(
+          payload.jti,
+          remainingLifetime,
+        );
       }
 
       // Generate new tokens (implementing token rotation)
-      const accessToken = await this.generateAccessToken(user);
-      const newRefreshToken = await this.generateRefreshToken(user);
+      const accessToken = await this.generateAccessToken(user.id, user.email);
+      const newRefreshToken = await this.generateRefreshToken(
+        user.id,
+        user.email,
+      );
       const expiresIn = this.getAccessTokenExpiryInSeconds();
 
       return {
@@ -130,11 +138,13 @@ export class AuthService {
         newRefreshToken,
       };
     } catch (error) {
-      if (error.name === 'TokenExpiredError') {
-        throw new UnauthorizedException('Refresh token expired');
-      }
-      if (error.name === 'JsonWebTokenError') {
-        throw new UnauthorizedException('Invalid refresh token format');
+      if (error instanceof Error) {
+        if (error.name === 'TokenExpiredError') {
+          throw new UnauthorizedException('Refresh token expired');
+        }
+        if (error.name === 'JsonWebTokenError') {
+          throw new UnauthorizedException('Invalid refresh token format');
+        }
       }
       if (error instanceof UnauthorizedException) {
         throw error;
@@ -169,41 +179,49 @@ export class AuthService {
     try {
       if (refreshToken) {
         try {
-          const refreshPayload = this.jwtService.verify(refreshToken, {
-            secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
-          }) as JwtPayload;
+          const refreshPayload: JwtPayload =
+            await this.jwtService.verifyAsync<JwtPayload>(refreshToken, {
+              secret: this.configService.get<string>('JWT_REFRESH_SECRET'),
+            });
 
           // Calculate remaining lifetime and blacklist only for that duration
           const remainingLifetime =
             this.calculateRemainingLifetime(refreshPayload);
           if (remainingLifetime > 0) {
-            await this.redisService.blacklistToken(
+            await this.tokenBlacklistService.blacklistToken(
               refreshPayload.jti,
               remainingLifetime,
             );
           }
-        } catch (error) {}
+        } catch {
+          //
+        }
       }
 
       if (accessToken) {
         try {
-          const accessPayload = this.jwtService.verify(accessToken, {
-            secret: this.configService.get<string>('JWT_ACCESS_SECRET'),
-          }) as JwtPayload;
+          const accessPayload: JwtPayload = await this.jwtService.verifyAsync(
+            accessToken,
+            {
+              secret: this.configService.get<string>('JWT_ACCESS_SECRET'),
+            },
+          );
 
           // Calculate remaining lifetime and blacklist only for that duration
           const remainingLifetime =
             this.calculateRemainingLifetime(accessPayload);
           if (remainingLifetime > 0) {
-            await this.redisService.blacklistToken(
+            await this.tokenBlacklistService.blacklistToken(
               accessPayload.jti,
               remainingLifetime,
             );
           }
-        } catch (error) {}
+        } catch {
+          //
+        }
       }
       return { message: 'Logged out successfully' };
-    } catch (error) {
+    } catch {
       return { message: 'Logged out successfully' };
     }
   }
@@ -221,9 +239,12 @@ export class AuthService {
       );
 
       // Blacklist all user tokens with timestamp-based invalidation
-      await this.redisService.blacklistAllUserTokens(userId, maxTokenLifetime);
+      await this.tokenBlacklistService.blacklistAllUserTokens(
+        userId,
+        maxTokenLifetime,
+      );
       return { message: 'Logged out from all devices successfully' };
-    } catch (error) {
+    } catch {
       // Even if there's an error, return success for security
       return { message: 'Logged out from all devices successfully' };
     }
@@ -231,14 +252,13 @@ export class AuthService {
 
   async isTokenBlacklisted(payload: JwtPayload): Promise<boolean> {
     // Check if specific token is blacklisted
-    const isTokenBlacklisted = await this.redisService.isTokenBlacklisted(
-      payload.jti,
-    );
+    const isTokenBlacklisted =
+      await this.tokenBlacklistService.isTokenBlacklisted(payload.jti);
     if (isTokenBlacklisted) {
       return true;
     }
     // Check if all user tokens are blacklisted (user logged out from all devices)
-    return await this.redisService.isUserTokenBlacklisted(
+    return await this.tokenBlacklistService.isUserTokenBlacklisted(
       payload.sub,
       payload.iat,
     );

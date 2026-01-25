@@ -11,9 +11,7 @@ import type { Request } from 'express';
 
 @ValidatorConstraint({ async: true })
 @Injectable({ scope: Scope.REQUEST })
-export class EmailUniqueForCurrentUserConstraint
-  implements ValidatorConstraintInterface
-{
+export class EmailUniqueForCurrentUserConstraint implements ValidatorConstraintInterface {
   constructor(
     private prisma: PrismaService,
     @Inject(REQUEST) private request: Request,

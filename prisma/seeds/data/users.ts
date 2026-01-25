@@ -8,7 +8,7 @@ export interface UserSeedData {
 
 export const DEFAULT_USERS: UserSeedData[] = [
   {
-    email: 'admin@ticketing.com',
+    email: 'admin@securityauth.com',
     password: 'Admin123!@#',
     name: 'System Administrator',
     roleId: 1,

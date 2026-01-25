@@ -2,8 +2,10 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { AuthService, JwtPayload } from '../auth.service';
+import { AuthService } from '../auth.service';
 import { UserService } from '../../user/user.service';
+import { JwtPayload } from '../interfaces/jwt-payload';
+import { ValidatedUser } from '../interfaces/validate-user';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -19,12 +21,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(payload: JwtPayload): Promise<ValidatedUser> {
     const isBlacklisted = await this.authService.isTokenBlacklisted(payload);
     if (isBlacklisted) {
       throw new UnauthorizedException('Token has been revoked');
     }
-    // Verify user still exists in database
     const user = await this.userService.findByIdWithRole(payload.sub);
 
     if (!user) {

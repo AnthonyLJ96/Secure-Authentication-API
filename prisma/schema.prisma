@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model User {
@@ -22,13 +21,13 @@ model User {
 }
 
 model Role {
-  id        Int      @id @default(autoincrement())
-  name      String   @unique
-  nickName  String   @map("nick_name")
-  menuConfig Json    @default("[]") @map("menu_config")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-  users     User[]
+  id         Int      @id @default(autoincrement())
+  name       String   @unique
+  nickName   String   @map("nick_name")
+  menuConfig Json     @default("[]") @map("menu_config")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  users      User[]
 
   @@map("roles")
 }

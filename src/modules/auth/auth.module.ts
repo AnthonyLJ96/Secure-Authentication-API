@@ -10,27 +10,25 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RedisModule } from '../redis/redis.module';
 import { UserModule } from '../user/user.module';
+import { TokenBlacklistService } from './token-blacklist/token-blacklist.service';
 
 @Module({
   imports: [
     PrismaModule,
     RedisModule,
     PassportModule,
-    ConfigModule,
+    // ConfigModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_ACCESS_SECRET'),
-        signOptions: {
-          expiresIn: configService.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
-        },
       }),
       inject: [ConfigService],
     }),
     UserModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, LocalStrategy, JwtStrategy],
+  providers: [AuthService, LocalStrategy, JwtStrategy, TokenBlacklistService],
   exports: [AuthService],
 })
 export class AuthModule {}

@@ -14,10 +14,21 @@ import { AuthResponseDto, RefreshResponseDto } from './dto/auth-response.dto';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { REFRESH_TOKEN_PATH } from '../../utils';
+import { ConfigService } from '@nestjs/config';
+import { User } from '@prisma/client';
+import { ValidatedUser } from './interfaces/validate-user';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  private readonly isProduction: boolean;
+
+  constructor(
+    private readonly authService: AuthService,
+    private readonly configService: ConfigService,
+  ) {
+    this.isProduction =
+      this.configService.get('NODE_ENV', 'development') === 'production';
+  }
 
   @UseGuards(LocalAuthGuard)
   @Post('login')
@@ -26,18 +37,21 @@ export class AuthController {
     @Request() req,
     @Response({ passthrough: true }) res: express.Response,
   ): Promise<AuthResponseDto> {
-    const user = req.user;
+    const user: Omit<User, 'password'> = req.user;
 
-    const authResponse = await this.authService.login(user);
-    const refreshToken = await this.authService.generateRefreshToken(user);
+    const authResponse = await this.authService.login(user.id, user.email);
+    const refreshToken = await this.authService.generateRefreshToken(
+      user.id,
+      user.email,
+    );
 
     const refreshTokenExpiry = this.authService.getRefreshTokenExpiry();
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production', // Use HTTPS in production
+      secure: this.isProduction,
       sameSite: 'strict',
       maxAge: refreshTokenExpiry,
-      path: REFRESH_TOKEN_PATH, // Only send cookie to refresh endpoint
+      path: REFRESH_TOKEN_PATH,
     });
     return authResponse;
   }
@@ -55,17 +69,14 @@ export class AuthController {
 
     const result = await this.authService.refreshAccessToken(refreshToken);
 
-    // Set the new refresh token as an httpOnly cookie (implementing rotation)
     const refreshTokenExpiry = this.authService.getRefreshTokenExpiry();
     res.cookie('refreshToken', result.newRefreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.isProduction,
       sameSite: 'strict',
       maxAge: refreshTokenExpiry,
       path: REFRESH_TOKEN_PATH,
     });
-
-    // Return only the access token info (don't expose refresh token in response body)
     return {
       accessToken: result.accessToken,
       expiresIn: result.expiresIn,
@@ -87,7 +98,7 @@ export class AuthController {
     // Clear the refresh token cookie first
     res.clearCookie('refreshToken', {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.isProduction,
       sameSite: 'strict',
       path: '/api/auth/refresh',
     });
@@ -101,14 +112,14 @@ export class AuthController {
     @Request() req: express.Request,
     @Response({ passthrough: true }) res: express.Response,
   ): Promise<{ message: string }> {
-    const userId = (req.user as any)?.id;
+    const userId = (req.user as ValidatedUser)?.id;
     if (!userId) {
       throw new UnauthorizedException('User not authenticated');
     }
 
     res.clearCookie('refreshToken', {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.isProduction,
       sameSite: 'strict',
       path: REFRESH_TOKEN_PATH,
     });
