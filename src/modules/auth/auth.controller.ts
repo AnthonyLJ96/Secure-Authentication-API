@@ -100,7 +100,7 @@ export class AuthController {
       httpOnly: true,
       secure: this.isProduction,
       sameSite: 'strict',
-      path: '/api/auth/refresh',
+      path: REFRESH_TOKEN_PATH,
     });
     return this.authService.logout(refreshToken, accessToken);
   }

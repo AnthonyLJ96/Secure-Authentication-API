@@ -46,24 +46,6 @@ export function parseTimeStringToMs(timeString: string): number {
 }
 
 /**
- * @param ms - Milliseconds to convert
- * @returns time string (e.g., '7d', '24h', '30m')
- */
-export function msToTimeString(ms: number): string {
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  if (days > 0) return `${days}d`;
-
-  const hours = Math.floor(ms / (60 * 60 * 1000));
-  if (hours > 0) return `${hours}h`;
-
-  const minutes = Math.floor(ms / (60 * 1000));
-  if (minutes > 0) return `${minutes}m`;
-
-  const seconds = Math.floor(ms / 1000);
-  return `${seconds}s`;
-}
-
-/**
  * Converts a time string to seconds (for JWT expiresIn)
  * Supports formats: '30s', '15m', '2h', '7d'
  * @param timeString - Time string to parse (e.g., '7d', '24h', '30m', '1800s')

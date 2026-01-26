@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -18,21 +19,26 @@ describe('AuthController', () => {
 
   const mockAuthResponse = {
     accessToken: 'accessToken',
-    user: mockUser,
+    expiresIn: 900,
+    tokenType: 'Bearer',
   };
 
   const mockRefreshResponse = {
     accessToken: 'newAccessToken',
+    expiresIn: 900,
+    tokenType: 'Bearer',
+    newRefreshToken: 'newRefreshToken',
   };
 
   const mockRequest = {
     user: mockUser,
     cookies: { refreshToken: 'validRefreshToken' },
+    headers: { authorization: 'Bearer token' },
   };
 
   const mockResponse = {
-    cookie: jest.fn(),
-    clearCookie: jest.fn(),
+    cookie: jest.fn().mockReturnThis(),
+    clearCookie: jest.fn().mockReturnThis(),
   };
 
   beforeEach(async () => {
@@ -45,6 +51,17 @@ describe('AuthController', () => {
             login: jest.fn(),
             generateRefreshToken: jest.fn(),
             refreshAccessToken: jest.fn(),
+            getRefreshTokenExpiry: jest.fn().mockReturnValue(7 * 24 * 60 * 60 * 1000),
+            logout: jest.fn(),
+          },
+        },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: jest.fn((key: string, defaultValue?: any) => {
+              if (key === 'NODE_ENV') return process.env.NODE_ENV;
+              return defaultValue;
+            }),
           },
         },
       ],
@@ -73,13 +90,12 @@ describe('AuthController', () => {
       );
 
       const result = await controller.login(
-        loginDto,
-        mockRequest,
+        mockRequest as any,
         mockResponse as any,
       );
 
-      expect(authService.login).toHaveBeenCalledWith(mockUser);
-      expect(authService.generateRefreshToken).toHaveBeenCalledWith(mockUser);
+      expect(authService.login).toHaveBeenCalledWith(mockUser.id, mockUser.email);
+      expect(authService.generateRefreshToken).toHaveBeenCalledWith(mockUser.id, mockUser.email);
 
       expect(mockResponse.cookie).toHaveBeenCalledWith(
         'refreshToken',
@@ -89,7 +105,7 @@ describe('AuthController', () => {
           secure: process.env.NODE_ENV === 'production',
           sameSite: 'strict',
           maxAge: expect.any(Number),
-          path: '/api/auth/refresh',
+          path: '/auth/refresh',
         },
       );
 
@@ -100,6 +116,19 @@ describe('AuthController', () => {
       const originalEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
 
+      // Create a new controller instance with production config
+      const prodConfigService = {
+        get: jest.fn((key: string, defaultValue?: any) => {
+          if (key === 'NODE_ENV') return 'production';
+          return defaultValue;
+        }),
+      };
+
+      const prodController = new AuthController(
+        authService as any,
+        prodConfigService as any,
+      );
+
       const refreshToken = 'refreshToken';
 
       (authService.login as jest.Mock).mockResolvedValue(mockAuthResponse);
@@ -107,7 +136,7 @@ describe('AuthController', () => {
         refreshToken,
       );
 
-      await controller.login(loginDto, mockRequest, mockResponse as any);
+      await prodController.login(mockRequest as any, mockResponse as any);
 
       expect(mockResponse.cookie).toHaveBeenCalledWith(
         'refreshToken',
@@ -117,7 +146,7 @@ describe('AuthController', () => {
           secure: true,
           sameSite: 'strict',
           maxAge: expect.any(Number),
-          path: '/api/auth/refresh',
+          path: '/auth/refresh',
         },
       );
 
@@ -131,22 +160,29 @@ describe('AuthController', () => {
         mockRefreshResponse,
       );
 
-      const result = await controller.refresh(mockRequest as any);
+      const result = await controller.refresh(
+        mockRequest as any,
+        mockResponse as any,
+      );
 
       expect(authService.refreshAccessToken).toHaveBeenCalledWith(
         'validRefreshToken',
       );
-      expect(result).toEqual(mockRefreshResponse);
+      expect(result).toEqual({
+        accessToken: mockRefreshResponse.accessToken,
+        expiresIn: mockRefreshResponse.expiresIn,
+        tokenType: mockRefreshResponse.tokenType,
+      });
     });
 
     it('should throw UnauthorizedException if refresh token is missing', async () => {
       const requestWithoutCookie = { cookies: {} };
 
       await expect(
-        controller.refresh(requestWithoutCookie as any),
+        controller.refresh(requestWithoutCookie as any, mockResponse as any),
       ).rejects.toThrow(UnauthorizedException);
       await expect(
-        controller.refresh(requestWithoutCookie as any),
+        controller.refresh(requestWithoutCookie as any, mockResponse as any),
       ).rejects.toThrow('Refresh token not found');
     });
 
@@ -154,7 +190,7 @@ describe('AuthController', () => {
       const requestWithoutCookies = {};
 
       await expect(
-        controller.refresh(requestWithoutCookies as any),
+        controller.refresh(requestWithoutCookies as any, mockResponse as any),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -163,21 +199,28 @@ describe('AuthController', () => {
         new UnauthorizedException('Invalid refresh token'),
       );
 
-      await expect(controller.refresh(mockRequest as any)).rejects.toThrow(
-        UnauthorizedException,
-      );
+      await expect(
+        controller.refresh(mockRequest as any, mockResponse as any),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 
   describe('logout', () => {
     it('should logout successfully and clear refresh token cookie', async () => {
-      const result = await controller.logout(mockResponse as any);
+      (authService.logout as jest.Mock).mockResolvedValue({
+        message: 'Logged out successfully',
+      });
+
+      const result = await controller.logout(
+        mockRequest as any,
+        mockResponse as any,
+      );
 
       expect(mockResponse.clearCookie).toHaveBeenCalledWith('refreshToken', {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'strict',
-        path: '/api/auth/refresh',
+        path: '/auth/refresh',
       });
 
       expect(result).toEqual({ message: 'Logged out successfully' });
@@ -187,25 +230,34 @@ describe('AuthController', () => {
       const originalEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
 
-      await controller.logout(mockResponse as any);
+      // Create a new controller instance with production config
+      const prodConfigService = {
+        get: jest.fn((key: string, defaultValue?: any) => {
+          if (key === 'NODE_ENV') return 'production';
+          return defaultValue;
+        }),
+      };
+
+      const prodController = new AuthController(
+        authService as any,
+        prodConfigService as any,
+      );
+
+      (authService.logout as jest.Mock).mockResolvedValue({
+        message: 'Logged out successfully',
+      });
+
+      await prodController.logout(mockRequest as any, mockResponse as any);
 
       expect(mockResponse.clearCookie).toHaveBeenCalledWith('refreshToken', {
         httpOnly: true,
         secure: true,
         sameSite: 'strict',
-        path: '/api/auth/refresh',
+        path: '/auth/refresh',
       });
 
       process.env.NODE_ENV = originalEnv;
     });
   });
 
-  describe('getRefreshTokenExpiry', () => {
-    it('should return default expiry time in milliseconds', () => {
-      const expectedExpiry = 7 * 24 * 60 * 60 * 1000; // 7 days
-      const result = (controller as any).getRefreshTokenExpiry();
-
-      expect(result).toBe(expectedExpiry);
-    });
-  });
 });

@@ -5,8 +5,9 @@ import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 import { AuthService } from './auth.service';
-import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { UserService } from '../user/user.service';
+import { TokenBlacklistService } from './token-blacklist/token-blacklist.service';
 
 // Mock bcrypt
 jest.mock('bcrypt');
@@ -14,10 +15,11 @@ const mockBcrypt = bcrypt as jest.Mocked<typeof bcrypt>;
 
 describe('AuthService', () => {
   let service: AuthService;
-  let prismaService: PrismaService;
+  let userService: UserService;
   let jwtService: JwtService;
   let configService: ConfigService;
   let redisService: RedisService;
+  let tokenBlacklistService: TokenBlacklistService;
 
   const mockUser = {
     id: '1',
@@ -45,11 +47,10 @@ describe('AuthService', () => {
       providers: [
         AuthService,
         {
-          provide: PrismaService,
+          provide: UserService,
           useValue: {
-            user: {
-              findUnique: jest.fn(),
-            },
+            findByEmail: jest.fn(),
+            findById: jest.fn(),
           },
         },
         {
@@ -69,6 +70,12 @@ describe('AuthService', () => {
         {
           provide: RedisService,
           useValue: {
+            getClient: jest.fn(),
+          },
+        },
+        {
+          provide: TokenBlacklistService,
+          useValue: {
             blacklistToken: jest.fn(),
             blacklistAllUserTokens: jest.fn(),
             isTokenBlacklisted: jest.fn(),
@@ -79,10 +86,13 @@ describe('AuthService', () => {
     }).compile();
 
     service = module.get<AuthService>(AuthService);
-    prismaService = module.get<PrismaService>(PrismaService);
+    userService = module.get<UserService>(UserService);
     jwtService = module.get<JwtService>(JwtService);
     configService = module.get<ConfigService>(ConfigService);
     redisService = module.get<RedisService>(RedisService);
+    tokenBlacklistService = module.get<TokenBlacklistService>(
+      TokenBlacklistService,
+    );
   });
 
   afterEach(() => {
@@ -119,14 +129,12 @@ describe('AuthService', () => {
       const email = 'test@example.com';
       const password = 'testPassword';
 
-      (prismaService.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+      (userService.findByEmail as jest.Mock).mockResolvedValue(mockUser);
       mockBcrypt.compare.mockResolvedValue(true as never);
 
       const result = await service.validateUser(email, password);
 
-      expect(prismaService.user.findUnique).toHaveBeenCalledWith({
-        where: { email },
-      });
+      expect(userService.findByEmail).toHaveBeenCalledWith(email);
       expect(mockBcrypt.compare).toHaveBeenCalledWith(
         password,
         mockUser.password,
@@ -138,7 +146,7 @@ describe('AuthService', () => {
       const email = 'nonexistent@example.com';
       const password = 'testPassword';
 
-      (prismaService.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (userService.findByEmail as jest.Mock).mockResolvedValue(null);
 
       const result = await service.validateUser(email, password);
 
@@ -149,7 +157,7 @@ describe('AuthService', () => {
       const email = 'test@example.com';
       const password = 'wrongPassword';
 
-      (prismaService.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
+      (userService.findByEmail as jest.Mock).mockResolvedValue(mockUser);
       mockBcrypt.compare.mockResolvedValue(false as never);
 
       const result = await service.validateUser(email, password);
@@ -168,19 +176,18 @@ describe('AuthService', () => {
         .mockReturnValueOnce('15m');
       (jwtService.signAsync as jest.Mock).mockResolvedValue(token);
 
-      const result = await service.generateAccessToken(user);
+      const result = await service.generateAccessToken(user.id, user.email);
 
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: user.id,
           email: user.email,
-          role: user.role,
           jti: expect.any(String),
           iat: expect.any(Number),
         }),
         {
           secret: 'accessSecret',
-          expiresIn: '15m',
+          expiresIn: 900,
         },
       );
       expect(result).toBe(token);
@@ -197,19 +204,18 @@ describe('AuthService', () => {
         .mockReturnValueOnce('7d');
       (jwtService.signAsync as jest.Mock).mockResolvedValue(token);
 
-      const result = await service.generateRefreshToken(user);
+      const result = await service.generateRefreshToken(user.id, user.email);
 
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: user.id,
           email: user.email,
-          tokenVersion: 1,
           jti: expect.any(String),
           iat: expect.any(Number),
         }),
         {
           secret: 'refreshSecret',
-          expiresIn: '7d',
+          expiresIn: 604800,
         },
       );
       expect(result).toBe(token);
@@ -227,11 +233,12 @@ describe('AuthService', () => {
         .mockReturnValueOnce('15m'); // For expiresIn calculation
       (jwtService.signAsync as jest.Mock).mockResolvedValue(accessToken);
 
-      const result = await service.login(user);
+      const result = await service.login(user.id, user.email);
 
       expect(result).toEqual({
         accessToken,
         expiresIn: 15 * 60, // 15 minutes in seconds
+        tokenType: 'Bearer',
       });
     });
   });
@@ -297,29 +304,54 @@ describe('AuthService', () => {
   describe('refreshAccessToken', () => {
     it('should return new access token for valid refresh token', async () => {
       const refreshToken = 'validRefreshToken';
-      const payload = { sub: '1', email: 'test@example.com', tokenVersion: 1 };
+      const payload = {
+        sub: '1',
+        email: 'test@example.com',
+        jti: 'token-id-123',
+        iat: Math.floor(Date.now() / 1000),
+      };
       const accessToken = 'newAccessToken';
 
       (configService.get as jest.Mock)
-        .mockReturnValueOnce('refreshSecret')
-        .mockReturnValueOnce('accessSecret')
-        .mockReturnValueOnce('15m')
-        .mockReturnValueOnce('15m'); // For expiresIn calculation
+        .mockReturnValueOnce('refreshSecret') // JWT_REFRESH_SECRET for verify
+        .mockReturnValueOnce('accessSecret') // JWT_ACCESS_SECRET for generateAccessToken
+        .mockReturnValueOnce('15m') // JWT_ACCESS_EXPIRES_IN for generateAccessToken
+        .mockReturnValueOnce('refreshSecret') // JWT_REFRESH_SECRET for generateRefreshToken
+        .mockReturnValueOnce('7d') // JWT_REFRESH_EXPIRES_IN for generateRefreshToken
+        .mockReturnValueOnce('15m'); // JWT_ACCESS_EXPIRES_IN for expiresIn calculation
       (jwtService.verify as jest.Mock).mockReturnValue(payload);
-      (prismaService.user.findUnique as jest.Mock).mockResolvedValue(mockUser);
-      (jwtService.signAsync as jest.Mock).mockResolvedValue(accessToken);
+
+      // Mock the isTokenBlacklisted method on the service
+      jest.spyOn(service as any, 'isTokenBlacklisted').mockResolvedValue(false);
+      jest
+        .spyOn(service as any, 'calculateRemainingLifetime')
+        .mockReturnValue(3600);
+
+      (tokenBlacklistService.isTokenBlacklisted as jest.Mock).mockResolvedValue(
+        false,
+      );
+      (tokenBlacklistService.isUserTokenBlacklisted as jest.Mock).mockResolvedValue(
+        false,
+      );
+      (userService.findById as jest.Mock).mockResolvedValue(mockUser);
+      (tokenBlacklistService.blacklistToken as jest.Mock).mockResolvedValue(
+        undefined,
+      );
+      (jwtService.signAsync as jest.Mock)
+        .mockResolvedValueOnce(accessToken)
+        .mockResolvedValueOnce('newRefreshToken');
 
       const result = await service.refreshAccessToken(refreshToken);
 
       expect(jwtService.verify).toHaveBeenCalledWith(refreshToken, {
         secret: 'refreshSecret',
       });
-      expect(prismaService.user.findUnique).toHaveBeenCalledWith({
-        where: { id: payload.sub },
-      });
+      expect(userService.findById).toHaveBeenCalledWith(payload.sub);
       expect(result).toEqual({
         accessToken,
         expiresIn: 15 * 60, // 15 minutes in seconds
+        tokenType: 'Bearer',
+        newRefreshToken: 'newRefreshToken',
       });
     });
 
@@ -329,7 +361,7 @@ describe('AuthService', () => {
 
       (configService.get as jest.Mock).mockReturnValue('refreshSecret');
       (jwtService.verify as jest.Mock).mockReturnValue(payload);
-      (prismaService.user.findUnique as jest.Mock).mockResolvedValue(null);
+      (userService.findById as jest.Mock).mockResolvedValue(null);
 
       await expect(service.refreshAccessToken(refreshToken)).rejects.toThrow(
         UnauthorizedException,

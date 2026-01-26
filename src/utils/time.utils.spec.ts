@@ -1,8 +1,4 @@
-import {
-  parseTimeStringToMs,
-  msToTimeString,
-  TIME_CONSTANTS,
-} from './time.utils';
+import { parseTimeStringToMs, TIME_CONSTANTS } from './time.utils';
 
 describe('Time Utils', () => {
   describe('parseTimeStringToMs', () => {
@@ -71,31 +67,6 @@ describe('Time Utils', () => {
     });
   });
 
-  describe('msToTimeString', () => {
-    it('should convert milliseconds to appropriate time strings', () => {
-      expect(msToTimeString(30 * 1000)).toBe('30s');
-      expect(msToTimeString(15 * 60 * 1000)).toBe('15m');
-      expect(msToTimeString(2 * 60 * 60 * 1000)).toBe('2h');
-      expect(msToTimeString(7 * 24 * 60 * 60 * 1000)).toBe('7d');
-    });
-
-    it('should prioritize larger units', () => {
-      // 1 day + 1 hour should return '1d' (largest unit)
-      const oneDayAndOneHour = (24 + 1) * 60 * 60 * 1000;
-      expect(msToTimeString(oneDayAndOneHour)).toBe('1d');
-
-      // 1 hour + 30 minutes should return '1h'
-      const oneHourAndThirtyMin = (60 + 30) * 60 * 1000;
-      expect(msToTimeString(oneHourAndThirtyMin)).toBe('1h');
-    });
-
-    it('should handle edge cases', () => {
-      expect(msToTimeString(0)).toBe('0s');
-      expect(msToTimeString(999)).toBe('0s'); // Less than 1 second
-      expect(msToTimeString(1000)).toBe('1s'); // Exactly 1 second
-    });
-  });
-
   describe('TIME_CONSTANTS', () => {
     it('should have correct constant values', () => {
       expect(TIME_CONSTANTS.SECOND).toBe(1000);
@@ -115,25 +86,6 @@ describe('Time Utils', () => {
         'DAY',
         'WEEK',
       ]);
-    });
-  });
-
-  describe('Integration tests', () => {
-    it('should be reversible for common cases', () => {
-      const testValues = [
-        7 * 24 * 60 * 60 * 1000, // 7 days
-        24 * 60 * 60 * 1000, // 24 hours
-        30 * 60 * 1000, // 30 minutes
-        45 * 1000, // 45 seconds
-      ];
-
-      testValues.forEach((ms) => {
-        const timeString = msToTimeString(ms);
-        const parsedMs = parseTimeStringToMs(timeString);
-        // Should be equal or close (due to flooring in msToTimeString)
-        expect(parsedMs).toBeGreaterThanOrEqual(ms - ms * 0.1);
-        expect(parsedMs).toBeLessThanOrEqual(ms);
-      });
     });
   });
 });

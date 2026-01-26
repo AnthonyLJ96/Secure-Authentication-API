@@ -9,7 +9,7 @@ export interface ValidationError {
 
 export interface ValidationErrorResponse {
   success: false;
-  statusCode: 422;
+  statusCode: HttpStatus.UNPROCESSABLE_ENTITY;
   message: string;
   errors: ValidationError[];
   timestamp: string;
@@ -20,7 +20,7 @@ export class ValidationException extends HttpException {
   constructor(errors: ValidationError[], message: string, path?: string) {
     const response: ValidationErrorResponse = {
       success: false,
-      statusCode: 422,
+      statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
       message,
       errors,
       timestamp: new Date().toISOString(),

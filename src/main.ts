@@ -1,9 +1,9 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ValidationError, ValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { useContainer } from 'class-validator';
-import { ValidationException } from './exceptions/ValidationException.exception';
+import ValidationErrorFormatter from './utils/validation-error-formatter.util';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -20,33 +20,16 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Set global prefix for all routes
-  app.setGlobalPrefix('api');
-
   // Enable validation globally
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
-      forbidNonWhitelisted: true,
+      // forbidNonWhitelisted: true,
       transform: true,
-      exceptionFactory: (validationErrors: ValidationError[]) => {
-        // I'll send the first error as message
-        let firstError = 'Validation failed';
-        if (validationErrors[0]) {
-          firstError = Object.values(validationErrors[0].constraints || {})[0];
-        }
-        const errors = validationErrors.map((error) => ({
-          field: error.property,
-          value: error.value,
-          message:
-            Object.values(error.constraints || {})[0] || 'Validation failed',
-          constraints: Object.keys(error.constraints || {}),
-        }));
-        return new ValidationException(errors, firstError);
-      },
+      exceptionFactory: (errors) => ValidationErrorFormatter.format(errors),
     }),
   );
   await app.listen(process.env.PORT ?? 3000);
   console.log(`Application is running on: ${await app.getUrl()}`);
 }
-bootstrap();
+void bootstrap();
