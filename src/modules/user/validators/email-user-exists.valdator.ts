@@ -23,8 +23,7 @@ export class EmailUserExistsConstraint implements ValidatorConstraintInterface {
       return false;
     }
 
-    const exists = await this.prisma.user.findUnique({
-      // @ts-ignore
+    const exists = await this.prisma.user.findFirst({
       where: { email: email, id: { not: userId } },
       select: { id: true },
     });

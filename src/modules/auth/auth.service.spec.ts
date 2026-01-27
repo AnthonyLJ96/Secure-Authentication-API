@@ -18,7 +18,6 @@ describe('AuthService', () => {
   let userService: UserService;
   let jwtService: JwtService;
   let configService: ConfigService;
-  let redisService: RedisService;
   let tokenBlacklistService: TokenBlacklistService;
 
   const mockUser = {
@@ -89,7 +88,6 @@ describe('AuthService', () => {
     userService = module.get<UserService>(UserService);
     jwtService = module.get<JwtService>(JwtService);
     configService = module.get<ConfigService>(ConfigService);
-    redisService = module.get<RedisService>(RedisService);
     tokenBlacklistService = module.get<TokenBlacklistService>(
       TokenBlacklistService,
     );
@@ -134,6 +132,7 @@ describe('AuthService', () => {
 
       const result = await service.validateUser(email, password);
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(userService.findByEmail).toHaveBeenCalledWith(email);
       expect(mockBcrypt.compare).toHaveBeenCalledWith(
         password,
@@ -178,6 +177,7 @@ describe('AuthService', () => {
 
       const result = await service.generateAccessToken(user.id, user.email);
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: user.id,
@@ -206,6 +206,7 @@ describe('AuthService', () => {
 
       const result = await service.generateRefreshToken(user.id, user.email);
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: user.id,
@@ -249,6 +250,7 @@ describe('AuthService', () => {
 
       const result = service.getRefreshTokenExpiry();
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(configService.get).toHaveBeenCalledWith(
         'JWT_REFRESH_EXPIRES_IN',
         '7d',
@@ -271,6 +273,7 @@ describe('AuthService', () => {
 
       const result = service.getAccessTokenExpiryInSeconds();
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(configService.get).toHaveBeenCalledWith(
         'JWT_ACCESS_EXPIRES_IN',
         '15m',
@@ -330,9 +333,9 @@ describe('AuthService', () => {
       (tokenBlacklistService.isTokenBlacklisted as jest.Mock).mockResolvedValue(
         false,
       );
-      (tokenBlacklistService.isUserTokenBlacklisted as jest.Mock).mockResolvedValue(
-        false,
-      );
+      (
+        tokenBlacklistService.isUserTokenBlacklisted as jest.Mock
+      ).mockResolvedValue(false);
       (userService.findById as jest.Mock).mockResolvedValue(mockUser);
       (tokenBlacklistService.blacklistToken as jest.Mock).mockResolvedValue(
         undefined,
@@ -343,9 +346,12 @@ describe('AuthService', () => {
 
       const result = await service.refreshAccessToken(refreshToken);
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(jwtService.verify).toHaveBeenCalledWith(refreshToken, {
         secret: 'refreshSecret',
       });
+
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(userService.findById).toHaveBeenCalledWith(payload.sub);
       expect(result).toEqual({
         accessToken,

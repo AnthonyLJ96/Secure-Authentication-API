@@ -13,6 +13,8 @@ concurrency:
 jobs:
   install:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
     steps:
       - uses: actions/checkout@v4
 
@@ -27,8 +29,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm prisma generate
-        env:
-          DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
 
       - uses: actions/cache/save@v4
         with:

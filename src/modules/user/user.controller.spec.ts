@@ -1,10 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
+import { Request } from 'express';
 
 describe('UserController', () => {
   let controller: UserController;
-  let userService: UserService;
 
   const mockUser = {
     id: '1',
@@ -16,7 +16,7 @@ describe('UserController', () => {
 
   const mockRequest = {
     user: mockUser,
-  };
+  } as unknown as Request;
 
   const mockGetMeResponse = {
     message: 'Operation successful',
@@ -41,7 +41,6 @@ describe('UserController', () => {
     }).compile();
 
     controller = module.get<UserController>(UserController);
-    userService = module.get(UserService);
   });
 
   afterEach(() => {
@@ -49,7 +48,7 @@ describe('UserController', () => {
   });
 
   describe('getMe', () => {
-    it('should successful answer', async () => {
+    it('should successful answer', () => {
       const result = controller.getMe(mockRequest);
       expect(result).toEqual(mockGetMeResponse);
     });

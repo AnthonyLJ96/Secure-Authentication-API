@@ -51,7 +51,9 @@ describe('AuthController', () => {
             login: jest.fn(),
             generateRefreshToken: jest.fn(),
             refreshAccessToken: jest.fn(),
-            getRefreshTokenExpiry: jest.fn().mockReturnValue(7 * 24 * 60 * 60 * 1000),
+            getRefreshTokenExpiry: jest
+              .fn()
+              .mockReturnValue(7 * 24 * 60 * 60 * 1000),
             logout: jest.fn(),
           },
         },
@@ -76,11 +78,6 @@ describe('AuthController', () => {
   });
 
   describe('login', () => {
-    const loginDto = {
-      email: 'test@example.com',
-      password: 'testPassword',
-    };
-
     it('should login successfully and set refresh token cookie', async () => {
       const refreshToken = 'refreshToken';
 
@@ -94,8 +91,17 @@ describe('AuthController', () => {
         mockResponse as any,
       );
 
-      expect(authService.login).toHaveBeenCalledWith(mockUser.id, mockUser.email);
-      expect(authService.generateRefreshToken).toHaveBeenCalledWith(mockUser.id, mockUser.email);
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(authService.login).toHaveBeenCalledWith(
+        mockUser.id,
+        mockUser.email,
+      );
+
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      expect(authService.generateRefreshToken).toHaveBeenCalledWith(
+        mockUser.id,
+        mockUser.email,
+      );
 
       expect(mockResponse.cookie).toHaveBeenCalledWith(
         'refreshToken',
@@ -165,6 +171,7 @@ describe('AuthController', () => {
         mockResponse as any,
       );
 
+      // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(authService.refreshAccessToken).toHaveBeenCalledWith(
         'validRefreshToken',
       );
@@ -259,5 +266,4 @@ describe('AuthController', () => {
       process.env.NODE_ENV = originalEnv;
     });
   });
-
 });
