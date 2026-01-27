@@ -18,7 +18,7 @@ A comprehensive secure authentication system built with NestJS, implementing adv
 
 3. **Install dependencies**
    ```bash
-   npm install
+   pnpm install
    ```
 
 4. **Environment Configuration**
@@ -52,14 +52,14 @@ A comprehensive secure authentication system built with NestJS, implementing adv
    npx prisma db push
    
    # Seed the database with initial data
-   npm run db:seed
+   pnpm run db:seed
    ```
 
 ## Running the Application
 
 ```bash
 # Development mode with hot reload
-npm run start:dev
+pnpm run start:dev
 ```
 
 ## Secure Authentication Features
